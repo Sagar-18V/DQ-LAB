@@ -1,16 +1,20 @@
 import { useEffect, useState } from "react";
 import {
-  Alert, Box, Button, Chip, Dialog, DialogContent, DialogTitle, LinearProgress,
-  Paper, Table, TableBody, TableCell, TableHead, TablePagination, TableRow, Typography,
+  Alert, Box, Button, Chip, Dialog, DialogContent, DialogTitle, FormControlLabel,
+  LinearProgress, MenuItem, Paper, Switch, Table, TableBody, TableCell, TableHead,
+  TablePagination, TableRow, TextField, Typography,
 } from "@mui/material";
-import { getScorecard, getRunRows } from "../api";
+import { getScorecard, getRunRows, getTree, errorText } from "../api";
 
 const PAGE = 10;
+const EMPTY_FILTERS = { domainId: "", kpiId: "", q: "", failingOnly: false };
 
 const rateColor = (rate) =>
   rate === null ? "default" : rate === 100 ? "success" : rate >= 80 ? "warning" : "error";
 
 export default function Scorecard() {
+  const [tree, setTree] = useState([]);
+  const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [items, setItems] = useState([]);
   const [error, setError] = useState("");
   const [drill, setDrill] = useState(null);
@@ -18,14 +22,25 @@ export default function Scorecard() {
   const [data, setData] = useState({ rows: [], total: 0 });
 
   useEffect(() => {
-    getScorecard().then(setItems).catch((e) => setError(e.message));
+    getTree().then(setTree).catch((e) => setError(errorText(e)));
   }, []);
+
+  useEffect(() => {
+    const params = {};
+    if (filters.domainId !== "") params.domain_id = filters.domainId;
+    if (filters.kpiId !== "") params.kpi_id = filters.kpiId;
+    if (filters.q) params.q = filters.q;
+    if (filters.failingOnly) params.failing_only = true;
+    getScorecard(params)
+      .then((d) => { setItems(d); setError(""); })
+      .catch((e) => setError(errorText(e)));
+  }, [filters]);
 
   useEffect(() => {
     if (!drill) return;
     getRunRows(drill.run_id, PAGE, page * PAGE)
       .then(setData)
-      .catch((e) => setError(e.message));
+      .catch((e) => setError(errorText(e)));
   }, [drill, page]);
 
   const openDrill = (item) => {
@@ -34,6 +49,7 @@ export default function Scorecard() {
     setDrill(item);
   };
 
+  const kpis = tree.find((d) => d.id === filters.domainId)?.kpis ?? [];
   const total = items.reduce((s, i) => s + i.total_rows, 0);
   const passed = items.reduce((s, i) => s + i.passed_rows, 0);
   const overall = total ? Math.round((1000 * passed) / total) / 10 : null;
@@ -42,10 +58,44 @@ export default function Scorecard() {
   return (
     <Box>
       <Typography variant="h5" sx={{ mb: 1 }}>Scorecard</Typography>
+
+      <Box sx={{ display: "flex", gap: 2, mb: 2, alignItems: "center", flexWrap: "wrap" }}>
+        <TextField
+          select size="small" label="Domain" sx={{ minWidth: 180 }}
+          value={filters.domainId}
+          onChange={(e) => setFilters({ ...filters, domainId: e.target.value, kpiId: "" })}
+        >
+          <MenuItem value="">All</MenuItem>
+          {tree.map((d) => <MenuItem key={d.id} value={d.id}>{d.name}</MenuItem>)}
+        </TextField>
+        <TextField
+          select size="small" label="KPI" sx={{ minWidth: 180 }}
+          value={filters.kpiId} disabled={!filters.domainId}
+          onChange={(e) => setFilters({ ...filters, kpiId: e.target.value })}
+        >
+          <MenuItem value="">All</MenuItem>
+          {kpis.map((k) => <MenuItem key={k.id} value={k.id}>{k.name}</MenuItem>)}
+        </TextField>
+        <TextField
+          size="small" label="Rule name" value={filters.q}
+          onChange={(e) => setFilters({ ...filters, q: e.target.value })}
+        />
+        <FormControlLabel
+          label="Failing only"
+          control={
+            <Switch
+              checked={filters.failingOnly}
+              onChange={(e) => setFilters({ ...filters, failingOnly: e.target.checked })}
+            />
+          }
+        />
+        <Button onClick={() => setFilters(EMPTY_FILTERS)}>Clear</Button>
+      </Box>
+
       <Typography variant="body2" sx={{ mb: 2 }}>
         {items.length
-          ? `${items.length} published rule(s), overall pass rate ${overall}%`
-          : "No published rules yet. Publish a rule first."}
+          ? `${items.length} rule(s), overall pass rate ${overall}%`
+          : "No published rules match."}
       </Typography>
 
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
@@ -87,13 +137,12 @@ export default function Scorecard() {
                     Failing rows
                   </Button>
                   <Button
-  size="small"
-  component="a"
-  href={`/v2/runs/${i.run_id}/export`}
-  disabled={!i.failed_rows}
->
-  CSV
-</Button>
+                    size="small" component="a"
+                    href={`/v2/runs/${i.run_id}/export`}
+                    disabled={!i.failed_rows}
+                  >
+                    CSV
+                  </Button>
                 </TableCell>
               </TableRow>
             ))}
@@ -103,11 +152,9 @@ export default function Scorecard() {
 
       <Dialog open={!!drill} onClose={() => setDrill(null)} fullWidth maxWidth="md">
         <DialogTitle sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-  Failing rows: {drill?.rule_name}
-  <Button component="a" href={`/v2/runs/${drill?.run_id}/export`}>
-    Download CSV
-  </Button>
-</DialogTitle>
+          Failing rows: {drill?.rule_name}
+          <Button component="a" href={`/v2/runs/${drill?.run_id}/export`}>Download CSV</Button>
+        </DialogTitle>
         <DialogContent>
           <Table size="small">
             <TableHead>

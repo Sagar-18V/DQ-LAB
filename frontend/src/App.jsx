@@ -2,6 +2,9 @@ import { useState } from "react";
 import { AppBar, Container, Tab, Tabs, Toolbar, Typography } from "@mui/material";
 import Rules from "./pages/Rules";
 import Scorecard from "./pages/Scorecard";
+import Audit from "./pages/Audit";
+
+const PAGES = [<Rules key="r" />, <Scorecard key="s" />, <Audit key="a" />];
 
 export default function App() {
   const [tab, setTab] = useState(0);
@@ -18,10 +21,11 @@ export default function App() {
           >
             <Tab label="Rules" />
             <Tab label="Scorecard" />
+            <Tab label="Audit" />
           </Tabs>
         </Toolbar>
       </AppBar>
-      <Container sx={{ mt: 3 }}>{tab === 0 ? <Rules /> : <Scorecard />}</Container>
+      <Container sx={{ mt: 3 }}>{PAGES.at(tab)}</Container>
     </>
   );
 }
